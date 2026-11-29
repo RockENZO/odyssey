@@ -7,6 +7,7 @@ call that produced it (resume after a crash, replay, ledger provenance).
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,15 +27,37 @@ class ToolCall:
         }
 
 
+def _non_finite(name: str) -> Any:
+    raise ValueError(f"non-finite number {name} in tool arguments")
+
+
+def _finite(value: Any) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_finite(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return all(_finite(v) for v in value)
+    return True
+
+
 def _coerce_arguments(raw: Any) -> dict[str, Any]:
+    """Arguments as a dict of JSON values; malformed or non-finite input becomes ``{}``.
+
+    Python's json module accepts NaN, Infinity and overflowing literals such as 1e999, which
+    are not JSON. trajectory-replay refuses to save them in a cassette, so they are treated like
+    any other malformed arguments.
+    """
     if hasattr(raw, "model_dump"):
         raw = raw.model_dump()
     if isinstance(raw, str):
         try:
-            raw = json.loads(raw)
-        except json.JSONDecodeError:
+            raw = json.loads(raw, parse_constant=_non_finite)
+        except ValueError:  # includes json.JSONDecodeError
             return {}
-    return dict(raw) if isinstance(raw, dict) else {}
+    if not isinstance(raw, dict) or not _finite(raw):
+        return {}
+    return dict(raw)
 
 
 def parse_tool_calls(raw_calls: list[Any] | None) -> list[ToolCall]:

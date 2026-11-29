@@ -185,3 +185,22 @@ def test_cassette_command_reports_a_bad_path_and_keeps_the_session(tmp_path, cap
 
     assert run(go()) == (True, True)
     assert capsys.readouterr().out.count("Errno") == 2
+
+
+def test_non_finite_string_arguments_still_leave_a_savable_cassette(tmp_path, capsys):
+    """Python's json accepts NaN; trajectory-replay refuses to save it, so parsing must drop it."""
+    from odyssey.core.state import Conversation
+
+    s = session(scripted(
+        {"tool_calls": [{"function": {"name": "read", "arguments": '{"path": "a.txt", "limit": NaN}'}}]},
+        {"content": "done"},
+    ))
+    target = tmp_path.parent / "nan" / "t.json"
+
+    async def go():
+        await s.submit("go")
+        return await repl._handle_graph_slash(f"/cassette {target}", s, Conversation())
+
+    assert run(go()) is True
+    assert "Saved 1 tool calls" in capsys.readouterr().out
+    assert load(target)[0].arguments == {}
