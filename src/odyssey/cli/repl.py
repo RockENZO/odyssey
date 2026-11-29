@@ -234,7 +234,9 @@ async def _handle_graph_slash(cmd: str, gs, conv: Conversation) -> bool:
             console.print(format_todos((await gs.state()).get("todos", [])))
         else:
             console.print(f"[dim]Thread {gs.thread_id}. Restart with `odyssey --engine graph --resume` to continue it.[/dim]")
-    except (RuntimeError, OSError) as e:  # OSError: an unwritable /cassette path must not end the session
+    # OSError: an unwritable /cassette path must not end the session; ValueError: nor a cassette
+    # whose arguments cannot be written as strict JSON.
+    except (RuntimeError, OSError, ValueError) as e:
         console.print(f"[red]{e}[/red]")
     await _sync_conv(conv, gs)
     return True
