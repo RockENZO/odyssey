@@ -29,7 +29,7 @@ mcp = [
 
 [tool.uv.sources]
 transactional-agent-ledger = { git = "https://github.com/RockENZO/transactional-agent-ledger", rev = "0e890f0" }
-trajectory-replay = { git = "https://github.com/RockENZO/trajectory-replay", rev = "ee9f2d6" }
+trajectory-replay = { git = "https://github.com/RockENZO/trajectory-replay", rev = "ab498ce259e023c9a676e61b50b5276476e5fe9e" }
 
 [project.scripts]
 odyssey = "odyssey.cli.app:app"
