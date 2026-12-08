@@ -60,3 +60,42 @@ def test_write_file_writes_utf8_and_reports_bytes(tmp_path):
     f = tmp_path / "new.txt"
     assert run(file_ops.write_file(str(f), "café\n")) == f"Written 6 bytes to {f}"
     assert f.read_bytes() == "café\n".encode()
+
+
+def test_lines_inserted_after_a_single_line_match_use_crlf(tmp_path):
+    f = tmp_path / "crlf.txt"
+    f.write_bytes(b"a\r\nb\r\n")
+    assert "Applied edit" in run(file_ops.edit_file(str(f), "a", "a\nadded"))
+    assert f.read_bytes() == b"a\r\nadded\r\nb\r\n"
+
+
+def test_lines_inserted_into_an_lf_file_stay_lf(tmp_path):
+    f = tmp_path / "lf.txt"
+    f.write_bytes(b"a\nb\n")
+    assert "Applied edit" in run(file_ops.edit_file(str(f), "a", "a\r\nadded"))
+    assert f.read_bytes() == b"a\nadded\nb\n"
+
+
+def test_blocks_identical_in_read_file_are_ambiguous_across_line_endings(tmp_path):
+    f = tmp_path / "mixed.txt"
+    original = b"x\r\ny\r\nx\ny\n"
+    f.write_bytes(original)
+    assert "found 2 matches" in run(file_ops.edit_file(str(f), "x\ny", "z"))
+    assert f.read_bytes() == original
+
+
+def test_mixed_file_edit_keeps_the_matched_block_line_ending(tmp_path):
+    f = tmp_path / "mixed.txt"
+    f.write_bytes(b"a\r\nb\r\nc\nd\n")
+    assert "Applied edit" in run(file_ops.edit_file(str(f), "c\nd", "c\nnew\nd"))
+    assert f.read_bytes() == b"a\r\nb\r\nc\nnew\nd\n"
+    assert "Applied edit" in run(file_ops.edit_file(str(f), "a\nb", "a\nmid\nb"))
+    assert f.read_bytes() == b"a\r\nmid\r\nb\r\nc\nnew\nd\n"
+
+
+def test_regex_characters_in_the_edit_are_literal(tmp_path):
+    f = tmp_path / "re.py"
+    f.write_bytes(b"x = a.b(*c)\r\ny = 1\r\n")
+    assert "Applied edit" in run(file_ops.edit_file(str(f), "a.b(*c)\ny", "a.b(*c)\nz"))
+    assert f.read_bytes() == b"x = a.b(*c)\r\nz = 1\r\n"
+    assert "could not find" in run(file_ops.edit_file(str(f), "a.b(.c)", "q"))
