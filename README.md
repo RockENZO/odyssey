@@ -62,7 +62,7 @@ $ uv run odyssey
 | `bash` | Run shell commands (git, build, test, scripts) |
 | `read` | Read file contents with line numbers |
 | `write` | Create or overwrite files |
-| `edit` | Exact-string replacement editing |
+| `edit` | Exact-string replacement editing; newlines match LF or CRLF, the file keeps its line endings, non-UTF-8 files are refused |
 | `glob` | Find files by pattern (`**/*.py`) |
 | `grep` | Regex content search via ripgrep |
 | `web_search` | Search the web via DuckDuckGo |
