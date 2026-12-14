@@ -37,9 +37,12 @@ async def grep(pattern: str, path: str | None = None, include: str | None = None
         search_path = resolve_path(path or ".")
         # --no-follow overrides a --follow inherited from RIPGREP_CONFIG_PATH, so
         # symlinks inside the workspace cannot lead the search outside it.
-        cmd = ["rg", "-n", "--no-heading", "--no-follow", pattern, search_path]
+        cmd = ["rg", "-n", "--no-heading", "--no-follow"]
         if include:
             cmd.extend(["--type", include] if include == "py" or include == "js" else ["--glob", f"*.{include}"])
+        # -e and -- keep a pattern or path that starts with "-" from being read as a flag
+        # (a search for "-> None" failed, and "--pre=prog" ran prog on every file).
+        cmd.extend(["-e", pattern, "--", search_path])
         result = subprocess.run(
             cmd,
             capture_output=True,
