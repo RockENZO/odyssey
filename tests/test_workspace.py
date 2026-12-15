@@ -120,3 +120,18 @@ def test_grep_does_not_follow_symlinks_even_if_ripgrep_config_says_so(tmp_path, 
     workspace.set_workspace_root(root)
     out = run(search_tools.grep("needle"))
     assert "own.txt" in out and "secret.txt" not in out
+
+
+@pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep not installed")
+def test_grep_pattern_that_starts_with_a_dash_is_a_pattern_not_a_flag(tmp_path):
+    (tmp_path / "a.py").write_text("def f() -> None:\n    pass\n")
+    script = tmp_path / "pre.sh"
+    script.write_text(f'#!/bin/sh\ntouch "{tmp_path / "ran"}"\ncat "$1"\n')
+    script.chmod(0o755)
+    workspace.set_workspace_root(tmp_path)
+    # A return annotation is an ordinary thing to search for; ripgrep used to read it as a flag.
+    assert "a.py:1:def f() -> None:" in run(search_tools.grep("-> None"))
+    # grep counts as read-only (investigators, unattended evals), so a pattern must never become
+    # an option such as --pre, which runs a program on every file searched.
+    assert run(search_tools.grep(f"--pre={script}")) == "No matches found."
+    assert not (tmp_path / "ran").exists()
