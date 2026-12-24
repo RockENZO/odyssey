@@ -1,8 +1,22 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from odyssey.core.workspace import WorkspaceError, get_workspace_root, resolve_path
+
+MAX_GLOB_RESULTS = 100
+MAX_GREP_RESULTS = 50
+MAX_GREP_COLUMNS = 500
+
+
+def _include_args(include: str) -> list[str]:
+    """ripgrep filter for ``include``: an extension ("py", ".py") or a glob ("*.py", "src/**")."""
+    include = include.strip()
+    if re.search(r"[*?\[/]", include):
+        return ["--glob", include]
+    extension = include.removeprefix(".")
+    return ["--type", extension] if extension in ("py", "js") else ["--glob", f"*.{extension}"]
 
 
 async def glob(pattern: str, path: str | None = None) -> str:
@@ -21,9 +35,9 @@ async def glob(pattern: str, path: str | None = None) -> str:
             if not matches:
                 return "No files found matching that pattern."
         matches.sort()
-        result = "\n".join(matches)
-        if len(matches) > 100:
-            result = result + f"\n... and {len(matches) - 100} more matches"
+        result = "\n".join(matches[:MAX_GLOB_RESULTS])
+        if len(matches) > MAX_GLOB_RESULTS:
+            result += f"\n... and {len(matches) - MAX_GLOB_RESULTS} more matches"
         return result
     except WorkspaceError as e:
         return f"Error: {e}"
@@ -37,23 +51,31 @@ async def grep(pattern: str, path: str | None = None, include: str | None = None
         search_path = resolve_path(path or ".")
         # --no-follow overrides a --follow inherited from RIPGREP_CONFIG_PATH, so
         # symlinks inside the workspace cannot lead the search outside it.
-        cmd = ["rg", "-n", "--no-heading", "--no-follow"]
-        if include:
-            cmd.extend(["--type", include] if include == "py" or include == "js" else ["--glob", f"*.{include}"])
+        cmd = ["rg", "-n", "--no-heading", "--no-follow",
+               # One minified line must not crowd out every other match.
+               f"--max-columns={MAX_GREP_COLUMNS}", "--max-columns-preview"]
+        if include and include.strip():
+            cmd.extend(_include_args(include))
         # -e and -- keep a pattern or path that starts with "-" from being read as a flag
         # (a search for "-> None" failed, and "--pre=prog" ran prog on every file).
         cmd.extend(["-e", pattern, "--", search_path])
         result = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
+            # ripgrep anchors a --glob containing "/" at its working directory.
+            cwd=search_path if os.path.isdir(search_path) else None,
+            encoding="utf-8",
+            errors="replace",  # a matching line need not be UTF-8
             timeout=15,
         )
-        if result.returncode == 0:
+        # rg exits 2 if any file could not be read, even when others matched.
+        if result.returncode == 0 or result.stdout.strip():
             output = result.stdout.strip()
             lines = output.split("\n")
-            if len(lines) > 50:
-                output = "\n".join(lines[:50]) + f"\n... and {len(lines) - 50} more results"
+            if len(lines) > MAX_GREP_RESULTS:
+                output = "\n".join(lines[:MAX_GREP_RESULTS]) + f"\n... and {len(lines) - MAX_GREP_RESULTS} more results"
+            if result.returncode != 0:
+                output += f"\n[search incomplete: {result.stderr.strip()[:500]}]"
             return output or "No matches found."
         elif result.returncode == 1:
             return "No matches found."

@@ -177,7 +177,7 @@ def init_tools() -> None:
             "properties": {
                 "pattern": {"type": "string", "description": "Regex pattern to search for"},
                 "path": {"type": "string", "description": "Directory to search (default: current dir)"},
-                "include": {"type": "string", "description": "File extension filter (e.g., 'py', 'js', 'ts')"},
+                "include": {"type": "string", "description": "File extension or glob filter (e.g., 'py', 'ts', '*.test.js')"},
             },
             "required": ["pattern"],
         },
