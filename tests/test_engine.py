@@ -267,7 +267,7 @@ def test_a_tool_interrupted_mid_call_runs_again_on_resume_and_is_reported(tmp_pa
     async def flaky(path: str) -> str:
         executions.append(path)
         if state["die"]:
-            raise asyncio.CancelledError  # what Ctrl+C looks like inside a task; Tool.run only catches Exception
+            await asyncio.Event().wait()  # still running when the turn is cancelled
         return "contents"
 
     monkeypatch.setitem(registry._tools, "read", registry.Tool("read", "r", flaky))
@@ -276,8 +276,14 @@ def test_a_tool_interrupted_mid_call_runs_again_on_resume_and_is_reported(tmp_pa
     async def phase_one():
         async with open_checkpointer(db) as saver:
             s = make(scripted(first), checkpointer=saver, thread="job")
+            # Cancel the turn from outside, as asyncio.run does on Ctrl+C. Raising CancelledError in
+            # the tool is not the same: LangGraph 1.3 reports that as a failed node instead.
+            turn = asyncio.ensure_future(s.submit("go"))
+            while not executions and not turn.done():
+                await asyncio.sleep(0.01)
+            turn.cancel()
             with pytest.raises(asyncio.CancelledError):
-                await s.submit("go")
+                await turn
 
     async def phase_two():
         state["die"] = False
