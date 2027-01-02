@@ -118,8 +118,11 @@ def get_task(task_id: int) -> dict[str, Any] | None:
 
 def add_journal_entry(content: str, sentiment: str = "", summary: str = "") -> int:
     db = get_db()
+    # The column default is the UTC date, which files a morning entry in Adelaide or an
+    # evening entry in New York under the wrong day.
     cur = db.execute(
-        "INSERT INTO journal_entries (content, sentiment, summary) VALUES (?, ?, ?)",
+        "INSERT INTO journal_entries (content, sentiment, summary, entry_date)"
+        " VALUES (?, ?, ?, date('now', 'localtime'))",
         (content, sentiment, summary),
     )
     db.commit()
@@ -129,7 +132,7 @@ def add_journal_entry(content: str, sentiment: str = "", summary: str = "") -> i
 def get_journal_entries(days: int = 7) -> list[dict[str, Any]]:
     db = get_db()
     rows = db.execute(
-        "SELECT * FROM journal_entries WHERE entry_date >= date('now', ?) ORDER BY created_at DESC",
+        "SELECT * FROM journal_entries WHERE entry_date >= date('now', 'localtime', ?) ORDER BY created_at DESC",
         (f"-{days} days",),
     )
     return [dict(r) for r in rows.fetchall()]

@@ -1,9 +1,11 @@
 import asyncio
 import sqlite3
+import time
+from datetime import date
 
 import pytest
 
-from odyssey.storage.db import get_journal_entry
+from odyssey.storage.db import add_journal_entry, get_journal_entries, get_journal_entry
 from odyssey.tools import journal_tools
 from odyssey.tools.journal_tools import get_journal_summary_tool, parse_sentiment, save_journal_tool
 
@@ -96,3 +98,18 @@ def test_listing_marks_only_truncated_content(monkeypatch):
     assert "short note\n" in out and "short note..." not in out
     assert "x" * 100 + "..." in out
     assert "📝" in out  # no mood stored when analysis failed
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset to change the time zone")
+@pytest.mark.parametrize("zone", ["Etc/GMT-14", "Etc/GMT+12"])  # one of them is always on another day than UTC
+def test_entries_are_dated_and_listed_by_the_local_day(monkeypatch, zone):
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", zone)
+        time.tzset()
+        try:
+            entry_id = add_journal_entry("today")
+            assert get_journal_entry(entry_id)["entry_date"] == date.today().isoformat()
+            assert [e["id"] for e in get_journal_entries(days=0)] == [entry_id]
+        finally:
+            patch.undo()
+            time.tzset()
