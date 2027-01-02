@@ -2,9 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 STATUSES = ("pending", "in_progress", "completed")
+# A list marker needs its separator and a space, so "3D viewer", "404 page", "1.5x faster"
+# and "**Ship** it" keep their first characters.
+_BULLET = re.compile(r"^[-*+]\s+")
+_NUMBERING = re.compile(r"^\d+[.)]\s+")
 _MARKS = {"pending": "[ ]", "in_progress": "[~]", "completed": "[x]"}
 
 
@@ -24,9 +29,8 @@ def parse_todos(items: Any) -> list[dict[str, str]]:
             content = str(item.get("content") or item.get("title") or item.get("task") or "").strip()
             status = str(item.get("status", "pending")).strip().lower().replace(" ", "_")
         else:
-            content, status = str(item).strip().lstrip("-*").strip(), "pending"
-            if content[:1].isdigit():
-                content = content.lstrip("0123456789").lstrip(".) ").strip()
+            content, status = _BULLET.sub("", str(item).strip()), "pending"
+            content = _NUMBERING.sub("", content)
             for status_name, mark in _MARKS.items():
                 if content.startswith(mark):
                     content, status = content[len(mark):].strip(), status_name
