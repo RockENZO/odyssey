@@ -275,6 +275,8 @@ file and shell permissions; use a disposable environment for untrusted tasks.
 `web_search`'s HTML fallback and `read_url` stream remote bodies instead of
 reading them whole: at most 512 KB for the fallback and 2 MB for `read_url`
 before HTML cleaning and the 8,000-character visible-text cap. A larger response
-is closed early and reported as truncated. Neither tool validates the URL, so
+is closed early and reported as truncated. If DuckDuckGo is unreachable or asks
+for a human check, `web_search` says the search failed instead of reporting no
+results. Neither tool validates the URL, so
 loopback, private-network and metadata-service URLs are reachable from a tool
 call; run untrusted content with that in mind.
