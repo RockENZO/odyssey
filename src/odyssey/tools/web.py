@@ -1,7 +1,8 @@
-from urllib.parse import quote
+import html as html_lib
+import re
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
 import httpx
-import re
 
 # Bound how much of a remote response is copied into memory before the visible
 # cap is applied. A page can be arbitrarily large; reading ``resp.text`` first
@@ -10,6 +11,7 @@ import re
 MAX_URL_BYTES = 2_000_000
 MAX_SEARCH_BYTES = 512_000
 MAX_URL_TEXT_CHARS = 8_000
+SEARCH_URL = "https://html.duckduckgo.com/html/"
 USER_AGENT = "Mozilla/5.0 (compatible; OdysseyAgent/1.0)"
 
 
@@ -29,10 +31,18 @@ async def _read_bounded(response, limit):
     return b"".join(chunks).decode(encoding, errors="replace"), truncated
 
 
+class SearchError(Exception):
+    """A search backend did not answer, which is not the same as finding nothing."""
+
+
 async def web_search(query: str, max_results: int = 5) -> str:
     results = await _search_duckduckgo(query, max_results)
     if not results:
-        results = await _search_fallback(query, max_results)
+        try:
+            results = await _search_fallback(query, max_results)
+        except SearchError as e:
+            # "No results found." here told the agent that nothing exists on the topic.
+            return f"Search failed: {e}. This does not mean there are no results."
     if not results:
         return "No results found."
 
@@ -55,27 +65,50 @@ async def _search_duckduckgo(query: str, max_results: int) -> list[dict] | None:
         return None
 
 
+def _result_url(href: str) -> str:
+    """Absolute target of a result link, unwrapping DuckDuckGo's /l/?uddg= redirect.
+
+    The raw href is HTML-escaped and may have no scheme, so read_url could not open it.
+    """
+    url = urljoin(SEARCH_URL, html_lib.unescape(href))
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.path == "/l/" and (host == "duckduckgo.com" or host.endswith(".duckduckgo.com")):
+        return parse_qs(parts.query).get("uddg", [url])[0]
+    return url
+
+
+def _plain_text(markup: str) -> str:
+    return html_lib.unescape(re.sub(r'<[^>]+>', '', markup)).strip()
+
+
 async def _search_fallback(query: str, max_results: int) -> list[dict]:
     try:
-        url = f"https://html.duckduckgo.com/html/?q={quote(query)}"
         async with httpx.AsyncClient(follow_redirects=True, timeout=10.0) as client:
-            async with client.stream("GET", url, headers={"User-Agent": USER_AGENT}) as resp:
+            async with client.stream("GET", f"{SEARCH_URL}?q={quote(query)}",
+                                     headers={"User-Agent": USER_AGENT}) as resp:
                 resp.raise_for_status()
-                html, _ = await _read_bounded(resp, MAX_SEARCH_BYTES)
-        results = []
-        for match in re.finditer(
-            r'<a[^>]*class="result__a"[^>]*href="([^"]*)"[^>]*>(.*?)</a>.*?'
-            r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>',
-            html, re.DOTALL
-        ):
-            results.append({
-                "href": match.group(1),
-                "title": re.sub(r'<[^>]+>', '', match.group(2)).strip(),
-                "body": re.sub(r'<[^>]+>', '', match.group(3)).strip(),
-            })
-        return results[:max_results]
-    except Exception:
-        return []
+                status = resp.status_code
+                page, _ = await _read_bounded(resp, MAX_SEARCH_BYTES)
+    except httpx.HTTPStatusError as e:
+        raise SearchError(f"DuckDuckGo returned HTTP {e.response.status_code}") from e
+    except Exception as e:  # also httpx.InvalidURL from a bad proxy setting, not an HTTPError
+        raise SearchError(f"could not reach DuckDuckGo ({type(e).__name__})") from e
+    # A rate-limited client gets a "select all ducks" page with status 202.
+    if status != 200 or "anomaly-modal" in page:
+        raise SearchError("DuckDuckGo asked for a human check (rate limited)")
+    results = []
+    for match in re.finditer(
+        r'<a[^>]*class="result__a"[^>]*href="([^"]*)"[^>]*>(.*?)</a>.*?'
+        r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>',
+        page, re.DOTALL
+    ):
+        results.append({
+            "href": _result_url(match.group(1)),
+            "title": _plain_text(match.group(2)),
+            "body": _plain_text(match.group(3)),
+        })
+    return results[:max_results]
 
 
 async def read_url(url: str) -> str:
