@@ -170,6 +170,29 @@ def test_parse_todos_accepts_plain_text_and_marks():
     assert format_todos([]) == "(no plan yet)"
 
 
+@pytest.mark.parametrize("item, content", [
+    ("404 page", "404 page"),
+    ("3D viewer", "3D viewer"),
+    ("2026 roadmap - draft", "2026 roadmap - draft"),
+    ("1.5x speedup", "1.5x speedup"),
+    ("**Ship** it", "**Ship** it"),
+    ("1. 3D viewer", "3D viewer"),
+    ("2) fix 404 page", "fix 404 page"),
+    ("- 10. tenth", "tenth"),
+    ("* bullet", "bullet"),
+])
+def test_parse_todos_strips_list_markers_but_not_leading_numbers(item, content):
+    expected = [{"content": content, "status": "pending"}]
+    assert parse_todos(item) == expected
+    assert parse_todos([item]) == expected
+
+
+def test_a_formatted_plan_parses_back_unchanged():
+    todos = [{"content": "404 page", "status": "completed"},
+             {"content": "3D viewer", "status": "in_progress"}]
+    assert parse_todos(format_todos(todos)) == todos
+
+
 def test_model_call_budget_stops_a_looping_model():
     async def chat(messages):
         return {"message": {"tool_calls": [call("read", path="missing.txt")]}}
